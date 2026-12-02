@@ -51,7 +51,7 @@ class TestAgyAdapter(AgyCase):
         self.assertEqual(ctx.session_id, CID)
         ctx = agy.normalize("PreToolUse", self.agy_raw("PreToolUse", "run_command", {"CommandLine": "rm -rf build"}), self.root)
         self.assertEqual((ctx.tool_name, ctx.command), ("Bash", "rm -rf build"))
-        self.write("log.txt", "a\n")
+        (self.root / "log.txt").write_bytes(b"a\n")   # 줄끝 그대로(Windows 텍스트 쓰기는 CRLF로 바꾼다)
         ctx = agy.normalize("PreToolUse", self.agy_raw("PreToolUse", "write_file", {
             "Path": str(self.root / "log.txt"), "Content": "b\n", "Append": True}), self.root)
         self.assertEqual((ctx.tool_name, ctx.tool_input["content"]), ("Write", "a\nb\n"))
