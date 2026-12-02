@@ -26,6 +26,12 @@
       "id": "codex-tui",
       "desc": "Codex 대화형 TUI 알림 표시·Windows codex.cmd(spec 12)",
       "status": "open"
+    },
+    {
+      "id": "agy-interactive",
+      "desc": "Antigravity(agy) 대화형 TUI·Windows·데스크톱 앱 — 신뢰 전 훅 로딩, 사람용 알림 표시, 샌드박스 허용 규칙 경로 표기(spec 12)",
+      "status": "open",
+      "note": "2026-12-02 macOS agy 1.5.21 -p E2E 통과(docs/verification/agy-hooks.md)"
     }
   ]
 }
