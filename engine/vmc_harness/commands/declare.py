@@ -25,7 +25,7 @@ def register(sub):
     p.add_argument("--approvals", type=int, help="승인 예상 건수")
     p.add_argument("--end", help="어디까지 하나 한마디(예: 문서만, 커밋까지, 배포까지) — 사람에게 보이는 착수 한 줄에 붙는다")
     p.add_argument("--session", help="세션 id(없으면 환경변수 → 가장 최근 훅 세션)")
-    p.add_argument("--agent", choices=("claude", "codex"))
+    p.add_argument("--agent", choices=("claude", "codex", "agy"))
     g = p.add_mutually_exclusive_group()
     g.add_argument("--same-task", action="store_true", help="같은 작업을 고쳐 선언(앞 선언에 이어 붙임)")
     g.add_argument("--new-task", action="store_true", help="새 작업(앞 작업 마감)")

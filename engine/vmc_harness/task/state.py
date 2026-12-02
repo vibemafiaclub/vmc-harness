@@ -21,7 +21,8 @@ from vmc_harness.core.project import local_dir
 
 # 순서가 중요하다: Codex 값이 Claude 값보다 먼저 — Claude 안에서 띄운 Codex는 바깥 Claude의
 # CLAUDE_CODE_SESSION_ID를 물려받는다(실측: 그 값으로 찾으면 "착수 선언 없음"으로 막힘). Codex 0.146은 CODEX_THREAD_ID.
-SESSION_ENV = ("VMC_HARNESS_SESSION_ID", "CODEX_THREAD_ID", "CODEX_SESSION_ID",
+# Antigravity(agy 1.5.21)는 ANTIGRAVITY_CONVERSATION_ID — 같은 이유로 Claude 값보다 먼저(실측: Claude 안에서 띄운 agy 셸에 둘 다 있다).
+SESSION_ENV = ("VMC_HARNESS_SESSION_ID", "CODEX_THREAD_ID", "CODEX_SESSION_ID", "ANTIGRAVITY_CONVERSATION_ID",
                "CLAUDE_CODE_SESSION_ID", "CLAUDE_SESSION_ID")
 
 

@@ -50,8 +50,8 @@ DOMAIN = {
 SECRET_EXFIL = re.compile(r"(env\s+pull|\.env\b|비밀\s*값|시크릿|secret|token|토큰|api[_ -]?key|키체인|keychain|"
                           r"find-generic-password|credential|자격\s*증명|DATABASE_URL|접속\s*(문자열|정보)|password|비밀번호)", re.I)
 HARNESS_CONFIG = ".harness/config.json"
-HOOK_SETTINGS = (".claude/settings.json", ".claude/settings.local.json", ".codex/hooks.json")
-HOOK_DIRS = (".claude/hooks/", ".codex/hooks/", ".githooks/", ".husky/")
+HOOK_SETTINGS = (".claude/settings.json", ".claude/settings.local.json", ".codex/hooks.json", ".agents/hooks.json")
+HOOK_DIRS = (".claude/hooks/", ".codex/hooks/", ".agents/hooks/", ".githooks/", ".husky/")
 HUMAN_DOCS = ("AGENTS.md", "CLAUDE.md")
 _BLOCK_MARK = re.compile(r"(exit\s+2\b|\"decision\"\s*:\s*\"block\"|permissionDecision|\bdeny\b)", re.I)
 _TICK = re.compile(r"`([^`\n]{2,200})`")

@@ -17,8 +17,11 @@ _PATCH_LINE = re.compile(r"^\*\*\* (Add|Update|Delete) File: (.+?)\s*$|^\*\*\* M
 
 
 def detect_agent(arg, raw):
-    if arg in ("claude", "codex"):
+    if arg in ("claude", "codex", "agy"):
         return arg
+    from vmc_harness.hooks.adapters import agy
+    if agy.is_agy(raw):
+        return "agy"
     tp = (raw or {}).get("transcript_path") or (raw or {}).get("agent_transcript_path") or ""
     if "/.codex/" in tp.replace("\\", "/"):
         return "codex"
@@ -98,7 +101,7 @@ def build(event, agent, raw, root, tool_alias=None):
     return ctx
 
 
-def output(event, result):
+def output(event, result, ctx=None):
     """HookResult → (stdout 문자열, exit code). Claude·Codex 실측 형식이 같다(2026-10-22)."""
     import json
     if result is None:

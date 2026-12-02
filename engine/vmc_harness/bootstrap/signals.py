@@ -92,7 +92,7 @@ def regex_of(p):
         return None
 
 
-GUIDE_PATHS = (":(glob)**/AGENTS.md", ":(glob)**/CLAUDE.md", ":(glob)**/SKILL.md", ".claude/", ".codex/", ".cursor/")
+GUIDE_PATHS = (":(glob)**/AGENTS.md", ":(glob)**/CLAUDE.md", ":(glob)**/SKILL.md", ":(glob)**/GEMINI.md", ".claude/", ".codex/", ".cursor/", ".agents/")
 
 
 def fix_tokens(p, rx=None, hit_cmds=()):

@@ -575,17 +575,18 @@ def section_user_setup(diag):
     ul = (diag or {}).get("user_level") or []
     if not isinstance(us, dict) or us.get("error"):
         return ""
-    c, x = us.get("claude") or {}, us.get("codex") or {}
+    c, x, g = us.get("claude") or {}, us.get("codex") or {}, us.get("agy") or {}
     plugins = [p for p in c.get("plugins") or [] if p.get("enabled")]
-    skills = (c.get("skills") or []) + (x.get("skills") or []) + [s for p in plugins for s in p.get("skills") or []]
-    hooks = (c.get("hooks") or []) + (x.get("hooks") or []) + [h for p in plugins for h in p.get("hooks") or []]
+    skills = (c.get("skills") or []) + (x.get("skills") or []) + (g.get("skills") or []) + [s for p in plugins for s in p.get("skills") or []]
+    hooks = (c.get("hooks") or []) + (x.get("hooks") or []) + (g.get("hooks") or []) + [h for p in plugins for h in p.get("hooks") or []]
     docs = [("~/.claude/CLAUDE.md", c.get("claude_md")), ("~/.codex/AGENTS.md", x.get("agents_md")),
-            ("~/.codex/AGENTS.override.md", x.get("agents_override_md"))]
+            ("~/.codex/AGENTS.override.md", x.get("agents_override_md"))] + [
+            ("~/.gemini/" + k, v) for k, v in sorted((g.get("docs") or {}).items())]
     docs = [(n, d) for n, d in docs if isinstance(d, dict) and d.get("exists")]
     if not (skills or hooks or plugins or docs or ul):
         return ""
     out = ["<h2 class='pb'>이 PC에 걸려 있는 사용자 단위 지침·훅</h2>"
-           "<p class='sub'>프로젝트 밖, 이 PC 사용자 설정(<code>~/.claude</code>·<code>~/.codex</code>)에 있어 AI가 이 프로젝트에서도 따르는 것들입니다. "
+           "<p class='sub'>프로젝트 밖, 이 PC 사용자 설정(<code>~/.claude</code>·<code>~/.codex</code>·<code>~/.gemini</code>)에 있어 AI가 이 프로젝트에서도 따르는 것들입니다. "
            "개인 설정이라 원문은 싣지 않고 이름과 요지, 지난 AI 대화에서 쓰인 횟수만 적었습니다. <b>하네스는 이 설정을 고치지 않습니다</b> — 아래 제안을 보고 바꿀지는 PC 주인이 정합니다.</p>"]
     if ul:
         out.append("<h4>점검 결과 — 제안만</h4>")
@@ -622,15 +623,15 @@ def section_user_setup(diag):
         used = [s for s in skills if (s.get("used") or {}).get("calls")]
         unused = [s for s in skills if not (s.get("used") or {}).get("calls")]
         out.append("<h4>스킬 — AI가 상황에 맞으면 꺼내 쓰는 지침</h4><table><tr><th>이름</th><th>어디서</th><th>요지</th><th>지난 대화에서</th></tr>")
-        for s in sorted(used, key=lambda s: -(s["used"]["calls"])) + [s for s in unused if s.get("source") in ("user", "codex")]:
+        for s in sorted(used, key=lambda s: -(s["used"]["calls"])) + [s for s in unused if s.get("source") in ("user", "codex", "agy")]:
             out.append("<tr><td><code>%s</code></td><td>%s</td><td>%s</td><td>%s</td></tr>" % (
                 e(s["name"]), e(s.get("source")), e(s.get("description") or "-"), _used_skill(s)))
         out.append("</table>")
-        rest = [s for s in unused if s.get("source") not in ("user", "codex")]
+        rest = [s for s in unused if s.get("source") not in ("user", "codex", "agy")]
         if rest:
             out.append("<p class='muted'>플러그인이 싣는 스킬 중 지난 대화에서 안 쓰인 것 %d개: %s</p>" % (
                 len(rest), e(", ".join(s["name"] for s in rest[:20]) + (" 외" if len(rest) > 20 else ""))))
-    out.append("<ol class='notes'><li>훅 시간은 Claude Code 대화 기록에 남은 실행 시간입니다. 스킬이 쓴 시간과 Codex 훅 시간은 기록에 없어 세지 않았습니다.</li>"
+    out.append("<ol class='notes'><li>훅 시간은 Claude Code 대화 기록에 남은 실행 시간입니다. 스킬이 쓴 시간과 Codex·Antigravity 훅 시간은 기록에 없어 세지 않았습니다.</li>"
                "<li>지난 대화 %s개를 읽었습니다.</li></ol>" % e(us.get("sessions_read", "-")))
     return "\n".join(out)
 

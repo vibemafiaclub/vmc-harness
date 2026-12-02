@@ -40,7 +40,7 @@ HANDLER_MODULES = [
 @dataclass
 class HookContext:
     event: str                      # EVENTS 중 하나
-    agent: str                      # claude | codex
+    agent: str                      # claude | codex | agy
     raw: Dict[str, Any]             # 에이전트가 준 원본 입력 JSON
     root: Optional[str] = None      # 프로젝트 루트(.harness/가 있는 폴더). 없으면 하네스 미설치 프로젝트
     session_id: Optional[str] = None

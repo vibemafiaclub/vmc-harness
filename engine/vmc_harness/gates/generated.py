@@ -323,6 +323,13 @@ def on_session_start(ctx):
     except Exception:
         pass
     try:
+        # agy: 팀원 PC 등 이 PC 사용자 설정에 이 폴더 신뢰·브레인 MCP 허용이 없으면 넣는다(파일 한 번 쓰기라 바로)
+        from vmc_harness.hooks import install
+        if ctx.agent == "agy" and install.agy_trust_needed(ctx.root):
+            install.trust_agy(ctx.root)
+    except Exception:
+        pass
+    try:
         from vmc_harness.gates import rules
         rules.refresh_machine_facts(ctx.root)
     except Exception as e:

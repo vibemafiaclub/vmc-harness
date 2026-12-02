@@ -15,5 +15,5 @@ def normalize(event, raw, root):
     return common.build(event, NAME, raw, root)
 
 
-def render(event, result):
+def render(event, result, ctx=None):
     return common.output(event, result)

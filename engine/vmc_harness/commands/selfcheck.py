@@ -8,7 +8,7 @@ from vmc_harness.commands._ledger_common import need_root
 def register(sub):
     p = sub.add_parser("selfcheck", help="세션 기록 자가 점검(사람 개입·학습 후보·명시 요청)")
     p.add_argument("--session", help="세션 기록 파일 경로(없으면 지난 세션 중 미점검분)")
-    p.add_argument("--agent", default="claude", choices=("claude", "codex"))
+    p.add_argument("--agent", default="claude", choices=("claude", "codex", "agy"))
     p.add_argument("--session-id", default=None)
     p.add_argument("--no-llm", action="store_true", help="학습 후보 추출 없이 숫자만")
     p.add_argument("--stale-docs", action="store_true", help="낡은 문서 검출만")

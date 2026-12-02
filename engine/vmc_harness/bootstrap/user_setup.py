@@ -4,11 +4,13 @@
 - Claude Code: `~/.claude/skills/*/SKILL.md`(이름·설명), 플러그인(`plugins/installed_plugins.json` + settings `enabledPlugins` —
   설정 파일로 판단, 플러그인이 싣는 스킬·훅 이름), `~/.claude/CLAUDE.md`, `~/.claude/settings.json` hooks
 - Codex: `~/.codex/AGENTS.md`, `config.toml`(키 이름·MCP 서버 이름만), `hooks.json`, `skills/*/SKILL.md`
+- Antigravity(agy): `~/.gemini/{GEMINI,AGENTS}.md`·`~/.gemini/config/{GEMINI,AGENTS}.md`, `~/.gemini/config/hooks.json`
+  (이름 붙은 훅 형식), 스킬 `~/.gemini/config/skills`·`~/.agents/skills`
 - 세션 기록에서 그 스킬이 불린 수, 훅이 돈 수·걸린 시간(Claude 기록의 durationMs — 파서가 주는 범위만)
 
 고객 PC의 사적 설정이라 리포트·진단 결과에는 이름·요지·숫자만 싣는다(`summary`). 지침 원문은 진단 모델이 판단에 쓰도록
 로컬 참고 자료(`docs_text`)로만 주고, 길이 상한·마스킹을 거친다. 하네스는 사용자 설정을 고치지 않는다 — 제안만.
-위치 환경변수: CLAUDE_CONFIG_DIR(Claude Code와 같은 뜻), CODEX_HOME.
+위치 환경변수: CLAUDE_CONFIG_DIR(Claude Code와 같은 뜻), CODEX_HOME, VMC_GEMINI_HOME(테스트용 — ~/.gemini 자리).
 """
 
 import json
@@ -37,6 +39,31 @@ def claude_home():
 def codex_home():
     h = os.environ.get("CODEX_HOME")
     return Path(h).expanduser() if h else Path.home() / ".codex"
+
+
+def gemini_home():
+    h = os.environ.get("VMC_GEMINI_HOME")
+    return Path(h).expanduser() if h else Path.home() / ".gemini"
+
+
+AGY_DOCS = ("GEMINI.md", "AGENTS.md", "config/GEMINI.md", "config/AGENTS.md")
+
+
+def agy_hooks_settings(data):
+    """agy hooks.json {이름: {enabled?, Event: [핸들러 | {matcher, hooks}]}} → Claude settings 모양 {"hooks": {...}}."""
+    out = {}
+    for name, spec in (data or {}).items() if isinstance(data, dict) else []:
+        if not isinstance(spec, dict) or spec.get("enabled") is False:
+            continue
+        for ev, lst in spec.items():
+            if ev == "enabled" or not isinstance(lst, list):
+                continue
+            for x in lst:
+                if isinstance(x, dict) and isinstance(x.get("hooks"), list):
+                    out.setdefault(ev, []).append({"matcher": x.get("matcher") or "", "hooks": x["hooks"]})
+                elif isinstance(x, dict):
+                    out.setdefault(ev, []).append({"matcher": "", "hooks": [x]})
+    return {"hooks": out}
 
 
 # ---------------------------------------------------------------- 작은 파서
@@ -316,10 +343,14 @@ def collect(root=None, sessions=None):
              "config": _toml_names(xh / "config.toml"),
              "hooks": hooks_from(codex_hooks if "hooks" in codex_hooks else {"hooks": codex_hooks}, "codex hooks.json"),
              "skills": _skills_in(xh / "skills", "codex")}
+    gh = gemini_home()
+    agy = {"home": "~/.gemini", "docs": {d: _doc(gh / d) for d in AGY_DOCS},
+           "hooks": hooks_from(agy_hooks_settings(_read_json(gh / "config" / "hooks.json")), "agy hooks.json"),
+           "skills": _skills_in(gh / "config" / "skills", "agy") + _skills_in(gh.parent / ".agents" / "skills", "agy")}
     u = usage(sessions)
     # 설정에 걸린 훅과 실행 기록을 (이벤트, 명령 문자열)로 잇는다. 플러그인 훅처럼 실행 때 변수가 펼쳐져 글자가 다르면
     # (이벤트, 이름)으로 잇는다. 원문 명령은 결과에 싣지 않는다
-    all_hooks = claude["hooks"] + codex["hooks"] + [h for p in plugins if p.get("enabled") for h in p["hooks"]]
+    all_hooks = claude["hooks"] + codex["hooks"] + agy["hooks"] + [h for p in plugins if p.get("enabled") for h in p["hooks"]]
     used_keys = set()
     by_label = {}
     for k, v in u["hooks"].items():
@@ -332,7 +363,7 @@ def collect(root=None, sessions=None):
         if k:
             used_keys.add(k)
         h["used"] = {x: run[x] for x in ("runs", "sessions", "total_sec", "median_ms", "max_ms", "errors", "blocked")} if run else None
-    all_skills = claude["skills"] + codex["skills"] + [s for p in plugins if p.get("enabled") for s in p["skills"]]
+    all_skills = claude["skills"] + codex["skills"] + agy["skills"] + [s for p in plugins if p.get("enabled") for s in p["skills"]]
     for s in all_skills:
         names = {s["name"], s["dir"]}
         if s["source"].startswith("plugin:"):
@@ -341,14 +372,15 @@ def collect(root=None, sessions=None):
         hit = [u["skills"][n] for n in names if n in u["skills"]]
         s["used"] = {"calls": sum(x["calls"] for x in hit), "sessions": sum(x["sessions"] for x in hit)}
     other = [dict(v, source="프로젝트 설정·기타") for k, v in u["hooks"].items() if k not in used_keys]
-    summary = {"claude": _strip_keys(claude), "codex": _strip_keys(codex),
+    summary = {"claude": _strip_keys(claude), "codex": _strip_keys(codex), "agy": _strip_keys(agy),
                "other_hook_runs": sorted(other, key=lambda x: -(x.get("total_sec") or 0)),
                "skill_calls": u["skills"], "sessions_read": u["sessions"], "sessions_with_hook_records": u["hook_sessions"],
-               "time_source": "훅 시간은 Claude Code 기록의 durationMs. 스킬 시간과 Codex 훅 시간은 기록에 없어 세지 않음"}
+               "time_source": "훅 시간은 Claude Code 기록의 durationMs. 스킬 시간과 Codex·Antigravity 훅 시간은 기록에 없어 세지 않음"}
     lim_doc = config.get("diagnose.user_doc_chars", root)
     docs = []
     for label, p in (("~/.claude/CLAUDE.md", ch / "CLAUDE.md"), ("~/.codex/AGENTS.md", xh / "AGENTS.md"),
-                     ("~/.codex/AGENTS.override.md", xh / "AGENTS.override.md")):
+                     ("~/.codex/AGENTS.override.md", xh / "AGENTS.override.md")) + tuple(
+                         ("~/.gemini/" + d, gh / d) for d in AGY_DOCS):
         if p.is_file():
             t = util.read_text(p)
             cut = len(t) > lim_doc

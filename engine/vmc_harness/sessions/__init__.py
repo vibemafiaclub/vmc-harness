@@ -11,7 +11,8 @@ Argos `packages/cli/src/lib/transcript.ts`·`transcript-codex.ts`.
   (캐시 읽기 제외 — 매 호출 다시 읽는 컨텍스트가 수천만으로 불어나 예측과 단위가 달라진다, 현장 결함 D2)
 - windows=[(start, end|None)]를 주면 그 구간만 잰다(작업 구간 — 선언~마감). 턴은 구간과 겹친 부분만
 
-위치 환경변수(테스트·특수 설치): VMC_CLAUDE_ROOT, CLAUDE_CONFIG_DIR, VMC_CODEX_ROOT, CODEX_HOME.
+위치 환경변수(테스트·특수 설치): VMC_CLAUDE_ROOT, CLAUDE_CONFIG_DIR, VMC_CODEX_ROOT, CODEX_HOME, VMC_AGY_ROOT.
+Antigravity(agy): sessions/agy.py — 대화별 작업 폴더는 요약 DB, 토큰은 호출마다 더한다.
 """
 
 import json
@@ -20,7 +21,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-AGENTS = ("claude", "codex")
+AGENTS = ("claude", "codex", "agy")
 HEAD_LINES = 30  # 프로젝트 판별 때 앞부분만 읽는다(session-export와 같은 값)
 
 
@@ -201,6 +202,12 @@ def find(project_root, agent=None, limit=None):
             for f in base.rglob("*.jsonl"):
                 if under(_codex_cwd(f), project_root):
                     found.append(("codex", f))
+    if agent in (None, "agy"):
+        try:
+            from vmc_harness.sessions import agy
+            found.extend(("agy", f) for f in agy.find(project_root, under))
+        except Exception:   # 요약 DB 형식 변경 등 — 이 에이전트만 빠진다
+            pass
     found.sort(key=lambda x: _mtime(x[1]), reverse=True)
     return found[:limit] if limit else found
 
@@ -210,17 +217,30 @@ def find_by_id(project_root, session_id, agent=None):
     if not session_id:
         return None
     for ag, p in find(project_root, agent=agent):
-        if session_id in p.name:
+        if session_id in p.name or (ag == "agy" and session_id in p.parts):
             return ag, p
     return None
+
+
+def guess_agent(path):
+    """기록 파일 경로로 어느 에이전트 것인지."""
+    s = str(path).replace("\\", "/")
+    if "/.codex/" in s or Path(path).name.startswith("rollout-"):
+        return "codex"
+    if "/antigravity" in s or Path(path).name == "transcript_full.jsonl":
+        return "agy"
+    return "claude"
 
 
 def parse(path, agent=None, windows=None):
     """세션 파일 → Session. 못 읽으면 measured=False(예외를 던지지 않는다). windows: 작업 구간만 잴 때."""
     p = Path(path)
     if agent is None:
-        agent = "codex" if "/.codex/" in str(p).replace("\\", "/") or p.name.startswith("rollout-") else "claude"
+        agent = guess_agent(p)
     try:
+        if agent == "agy":
+            from vmc_harness.sessions import agy
+            return agy.parse(p, windows=windows)
         if agent == "codex":
             from vmc_harness.sessions import codex
             return codex.parse(p, windows=windows)

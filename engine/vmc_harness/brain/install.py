@@ -6,6 +6,8 @@
 - Codex: 프로젝트 `.codex/config.toml`의 [mcp_servers.vmc-brain]. Codex 0.146 실측: 프로젝트 설정은 그 프로젝트가
   사용자 설정(~/.codex/config.toml)에서 trusted일 때만 읽힌다 — 결과에 codex_trusted로 알린다.
   도구 승인 기본값이 "묻기"라 `codex exec`에선 호출이 취소된다 → default_tools_approval_mode = "approve"(실측으로 확인)
+- Antigravity(agy): 프로젝트 `.agents/mcp_config.json`의 mcpServers(문서엔 전역만 있지만 1.5.21 실측으로 읽힌다 — 서버 cwd는
+  그 작업 폴더). 도구 허용은 사용자 설정에만 둘 수 있어 hooks.install.trust_agy가 넣는다
 - 명령 문자열은 PC마다 다른 절대 경로를 쓰지 않는다(팀 커밋에 실림) — 기본 `vmc-harness mcp`
 """
 
@@ -122,7 +124,12 @@ def register_mcp(root, command=None):
     old = cp.read_text(encoding="utf-8") if cp.is_file() else ""
     base = _strip_codex_block(old)
     write_lf(cp, (base + "\n" if base.strip() else "") + _codex_block(cmd))
-    return {"claude": [str(mp), str(sp)], "codex": str(cp), "codex_trusted": codex_trusted(root)}
+    # Antigravity
+    ap = root / ".agents" / "mcp_config.json"
+    ad = read_json(ap, None) or {}
+    ad.setdefault("mcpServers", {})[SERVER_NAME] = {"command": cmd[0], "args": cmd[1:]}
+    write_json(ap, ad)
+    return {"claude": [str(mp), str(sp)], "codex": str(cp), "codex_trusted": codex_trusted(root), "agy": str(ap)}
 
 
 def unregister_mcp(root):
@@ -154,6 +161,20 @@ def unregister_mcp(root):
             if not st["permissions"]:
                 st.pop("permissions")
         write_json(sp, st)
+    ap = root / ".agents" / "mcp_config.json"
+    ad = read_json(ap, None)
+    if isinstance(ad, dict) and SERVER_NAME in (ad.get("mcpServers") or {}):
+        ad["mcpServers"].pop(SERVER_NAME)
+        if not ad["mcpServers"]:
+            ad.pop("mcpServers")
+        if ad:
+            write_json(ap, ad)
+        else:
+            ap.unlink()
+            try:
+                ap.parent.rmdir()
+            except OSError:
+                pass
     cp = root / ".codex" / "config.toml"
     if cp.is_file():
         rest = _strip_codex_block(cp.read_text(encoding="utf-8"))

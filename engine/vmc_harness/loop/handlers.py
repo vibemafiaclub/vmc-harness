@@ -49,7 +49,7 @@ def on_session_start(ctx):
 def on_pre_tool(ctx):
     if llm.nested() or not ctx.root:
         return None
-    if ctx.agent == "codex":
+    if ctx.agent in ("codex", "agy"):
         from vmc_harness.loop import activity
         activity.touch(ctx.root)
     from vmc_harness.qa import hooks

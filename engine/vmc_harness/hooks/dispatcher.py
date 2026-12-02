@@ -1,4 +1,4 @@
-"""훅 디스패처 (L0 — spec 02 §훅 디스패처). 에이전트가 부르는 진입점은 `vmc-harness hook <event> --agent <claude|codex>` 하나.
+"""훅 디스패처 (L0 — spec 02 §훅 디스패처). 에이전트가 부르는 진입점은 `vmc-harness hook <event> --agent <claude|codex|agy>` 하나.
 
 stdin JSON → 어댑터 정규화(HookContext) → HANDLER_MODULES 순서 호출 → 에이전트별 출력.
 - VMC_HARNESS_NESTED=1(하네스가 띄운 claude -p 등)이면 즉시 통과. 하네스 미설치 프로젝트면 통과
@@ -9,6 +9,8 @@ stdin JSON → 어댑터 정규화(HookContext) → HANDLER_MODULES 순서 호�
 - 검증 명령(테스트·빌드·린트·타입체크·git commit 훅 근사) 소요는 gates.verify_timing이 events(verify_run)에 남긴다.
   성공한 테스트·브라우저 화면 캡처 실행은 gates.auto_evidence가 증거 마커로 남긴다(완료 게이트).
   PostToolUseFailure(Claude — 실패한 도구 호출은 PostToolUse 대신 이것만 온다, 2.1.308 실측)는 그 기록만 하고 다른 핸들러는 부르지 않는다
+- agy(Antigravity)는 이벤트 이름이 다르다 — 어댑터 map_event가 하네스 이벤트로 바꾸고(PreInvocation 첫 호출 → UserPromptSubmit),
+  None이면 핸들러 없이 쌓인 주입만 넣는다(adapter.flush)
 """
 
 import importlib
@@ -162,6 +164,7 @@ def _log(ctx, kind, **fields):
 
 
 RECORD_ONLY = ("PostToolUseFailure",)   # 기록만 하는 이벤트(contract.EVENTS 밖 — 핸들러 계약을 넓히지 않는다)
+AGENT_EVENTS = ("PreInvocation", "PostInvocation")   # agy 고유 이벤트 — 어댑터가 하네스 이벤트로 바꾼다
 
 
 def _verify_timing(ctx, event, result=None):
@@ -183,7 +186,7 @@ def _verify_timing(ctx, event, result=None):
 
 def _record_only(event, raw, root, agent):
     adapter = adapters.get(agent)
-    ctx = adapter.normalize("PostToolUse", raw, root)
+    ctx = adapter.normalize(event if agent == "agy" else "PostToolUse", raw, root)
     try:
         from vmc_harness.task import state as tstate
         ctx.task_id = (tstate.current(ctx.root, ctx.session_id) or {}).get("task_id")
@@ -202,7 +205,7 @@ def _record_only(event, raw, root, agent):
 
 def dispatch(event, agent_arg, stdin_text, modules=None, cwd=None):
     """(stdout 문자열, exit code)."""
-    if nested() or (event not in contract.EVENTS and event not in RECORD_ONLY):
+    if nested() or (event not in contract.EVENTS and event not in RECORD_ONLY and event not in AGENT_EVENTS):
         return "", 0
     t0 = time.time()
     try:
@@ -218,6 +221,16 @@ def dispatch(event, agent_arg, stdin_text, modules=None, cwd=None):
         return "", 0
     agent = adapters.detect_agent(agent_arg, raw)
     adapter = adapters.get(agent)
+    if hasattr(adapter, "map_event") and not parse_error:
+        mapped = adapter.map_event(event, raw)
+        if mapped is None:
+            try:
+                return adapter.flush(root, raw)
+            except Exception:
+                return "", 0
+        event = mapped
+    elif event in AGENT_EVENTS:
+        return "", 0
     if event in RECORD_ONLY:
         if parse_error:
             return "", 0
@@ -228,7 +241,7 @@ def dispatch(event, agent_arg, stdin_text, modules=None, cwd=None):
     if parse_error:
         if event == "PreToolUse":
             r = HookResult(block=True, reason=inject.message("gate_violation", "훅 입력 판독 불가 — 막음"))
-            return adapter.render(event, r)
+            return adapter.render(event, r, None)
         return "", 0
     try:
         ctx = adapter.normalize(event, raw, root)
@@ -239,7 +252,7 @@ def dispatch(event, agent_arg, stdin_text, modules=None, cwd=None):
         except Exception:
             pass
         if event == "PreToolUse":
-            return adapter.render(event, HookResult(block=True, reason=inject.message("gate_violation", SAFE_FALLBACK_REASON)))
+            return adapter.render(event, HookResult(block=True, reason=inject.message("gate_violation", SAFE_FALLBACK_REASON)), None)
         return "", 0
     try:
         from vmc_harness.task import state as tstate
@@ -260,7 +273,7 @@ def dispatch(event, agent_arg, stdin_text, modules=None, cwd=None):
     _log(ctx, "gate_time", gate_id="dispatcher:%s" % event, sec=round(own_sec, 4), total_sec=round(total_ms / 1000.0, 4),
          task_id=ctx.task_id, tool=ctx.tool_name,
          modules=timings, blocked_by=ctx.state.get("blocked_by"))
-    return adapter.render(event, result)
+    return adapter.render(event, result, ctx)
 
 
 def main(event, agent_arg=None, stdin=None):

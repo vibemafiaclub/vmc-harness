@@ -87,7 +87,12 @@ class InstallTest(HarnessTestCase):
         from vmc_harness.qa import install
         self.write(".codex/config.toml", 'model = "gpt-5"\n')
         r = install.register(self.root)
-        self.assertEqual(r, {"claude": "installed", "codex": "installed"})
+        self.assertEqual(r, {"claude": "installed", "codex": "installed", "agy": "installed"})
+        agy_md = (self.root / ".agents/agents/vmc-qa.md").read_text(encoding="utf-8")
+        self.assertTrue(agy_md.startswith("---\nname: vmc-qa\n"))
+        self.assertIn("\ntools:\n  - read_file\n", agy_md)   # agy는 tools가 없으면 셸·편집 도구가 빠진다(실측)
+        self.assertIn("\n  - run_command\n", agy_md)
+        self.assertIn("스크린샷", agy_md)
         md = (self.root / ".claude/agents/vmc-qa.md").read_text(encoding="utf-8")
         self.assertTrue(md.startswith("---\nname: vmc-qa\n"))
         self.assertNotIn("\ntools:", md)  # 세션 도구(고객 브라우저 도구)를 그대로
@@ -108,6 +113,8 @@ class InstallTest(HarnessTestCase):
         removed = install.unregister(self.root)
         self.assertIn(".claude/agents/vmc-qa.md", removed)
         self.assertFalse((self.root / ".claude/agents/vmc-qa.md").exists())
+        self.assertIn(".agents/agents/vmc-qa.md", removed)
+        self.assertFalse((self.root / ".agents").exists())   # 하네스가 만든 빈 폴더까지
         self.assertEqual((self.root / ".codex/config.toml").read_text(encoding="utf-8").strip(), 'model = "gpt-5"')
 
     def test_customer_file_untouched(self):

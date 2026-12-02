@@ -2,13 +2,13 @@
 
 설치 프로그램의 실행 순서(모델에게 주는 절차가 아니다):
  1 project_id·`.harness/config.json`(profile 기본 standard, source_roots 자동)·`.harness/.gitignore`(cache/, solo는 ledger/·lexicon.json도)
- 2 훅·MCP 등록(gates·brain 영역, Codex 훅 신뢰 포함), commit hook(task 영역), QA 서브에이전트(qa 영역), mod 패널(render 영역)
+ 2 훅·MCP 등록(gates·brain 영역 — Claude Code·Codex·Antigravity, Codex 훅 신뢰·agy 폴더 신뢰 포함), commit hook(task 영역), QA 서브에이전트(qa 영역), mod 패널(render 영역)
  3 Claude Code cleanupPeriodDays(사용자 `~/.claude/settings.json` — 더 크면 그대로, 바꾸면 한 줄 알림)
  4 OS 스케줄러(loop 영역)
  5 부트스트랩: 기계 사실·구조 지도 → 규칙 블록(AGENTS.md 표시 블록, CLAUDE.md 없으면 `@AGENTS.md`) → 기준선
    → 학습 후보는 분리된 백그라운드(`learn-bg`, 세션당 약 22초라 기다리지 않는다 — 끝나면 notices에 결과)
  6 시니어식 진단 → 진단 리포트 HTML·PDF
-`--dry-system`: 이 PC 사용자 설정(~/.claude/settings.json·플러그인, OS 스케줄러, ~/.codex·Codex 신뢰)을 바꾸지 않는다(리허설·테스트용).
+`--dry-system`: 이 PC 사용자 설정(~/.claude/settings.json·플러그인, OS 스케줄러, ~/.codex·Codex 신뢰, ~/.gemini/antigravity-cli/settings.json)을 바꾸지 않는다(리허설·테스트용).
 """
 
 import json
@@ -312,11 +312,11 @@ def run(root, profile=None, dry_system=False, sessions_dir=None, analysis_dir=No
 
     step(2, "훅·MCP·커밋 trailer 등록")
     with _sandbox_codex_home(dry_system, root):
-        st_h, r_h = util.optional_call([("vmc_harness.hooks.install", "register")], str(root), agents=("claude", "codex"),
+        st_h, r_h = util.optional_call([("vmc_harness.hooks.install", "register")], str(root), agents=("claude", "codex", "agy"),
                                        trust=not dry_system)
         st_m, r_m = util.optional_call([("vmc_harness.brain.install", "register_mcp")], str(root))
     st_c, r_c = util.optional_call([("vmc_harness.task.trailers", "install_commit_hook")], str(root))
-    st_q, r_q = util.optional_call([("vmc_harness.qa.install", "register")], str(root), agents=("claude", "codex"))
+    st_q, r_q = util.optional_call([("vmc_harness.qa.install", "register")], str(root), agents=("claude", "codex", "agy"))
     if dry_system:
         # mod 설치는 `claude plugin marketplace add`가 사용자 ~/.claude에 기록한다 — 리허설에서는 건너뛴다
         st_d, r_d = "dry", None
@@ -328,7 +328,11 @@ def run(root, profile=None, dry_system=False, sessions_dir=None, analysis_dir=No
                         ("QA 서브에이전트", st_q, r_q), ("mod 패널", st_d, r_d)):
         if name == "훅" and st == "ok" and isinstance(r, dict) and isinstance(r.get("codex_trust"), dict):
             r_t = r["codex_trust"].get("status")
-            out("    훅: 등록 (Codex 신뢰 %s)" % {"ok": "등록", "no_codex": "건너뜀(Codex 없음)"}.get(r_t, "실패 — Codex `/hooks`에서 한 번 신뢰"))
+            a_t = (r.get("agy_trust") or {}).get("status") if isinstance(r.get("agy_trust"), dict) else None
+            out("    훅: 등록 (Codex 신뢰 %s%s)" % (
+                {"ok": "등록", "no_codex": "건너뜀(Codex 없음)"}.get(r_t, "실패 — Codex `/hooks`에서 한 번 신뢰"),
+                "" if a_t is None else " · Antigravity 신뢰 %s" % {"ok": "등록", "no_agy": "건너뜀(agy 없음)"}.get(
+                    a_t, "실패 — agy에서 이 폴더를 한 번 신뢰")))
             continue
         out("    %s: %s" % (name, {"ok": "등록", "skipped": "건너뜀(해당 영역 없음)", "dry": "건너뜀(--dry-system)",
                                   "unavailable": "건너뜀 — %s" % ((r or {}).get("reason") if isinstance(r, dict) else r)}

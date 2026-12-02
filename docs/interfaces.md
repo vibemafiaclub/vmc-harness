@@ -5,8 +5,8 @@
 
 ## 훅 (gates 소유)
 - 계약: `hooks/contract.py` (HookContext, HookResult, HANDLER_MODULES). 각 영역은 `<영역>/handlers.py`에 `on_session_start(ctx)` 등 필요한 것만
-- `vmc_harness.hooks.install.register(root, agents=("claude","codex"))` / `unregister(root)` — 에이전트 설정 파일에 훅 등록·해제(init·remove가 부른다)
-- 훅 명령 문자열: `vmc-harness hook <Event> --agent <claude|codex>`
+- `vmc_harness.hooks.install.register(root, agents=("claude","codex","agy"))` / `unregister(root)` — 에이전트 설정 파일에 훅 등록·해제(init·remove가 부른다). agy는 `.agents/hooks.json` + 사용자 설정 신뢰·허용(`trust_agy`/`untrust_agy`, 넣은 것만 기록해 뺀다)
+- 훅 명령 문자열: `vmc-harness hook <Event> --agent <claude|codex|agy>`. agy는 자기 이벤트 이름(PreInvocation 등)으로 부르고 어댑터 `map_event`가 하네스 이벤트로 바꾼다(`hooks/adapters/agy.py`)
 
 ## 증거 (gates 소유)
 - `vmc_harness.gates.evidence.make(root, task_id, kind, target, src_path=None, data=None) -> dict(marker)` — `.harness/cache/evidence/<task_id>/`에 산출물 + 마커(task_id, created_at, kind, target)
@@ -16,12 +16,12 @@
 ## 작업 상태 (task 소유)
 - `vmc_harness.task.state.current(root, session_id) -> dict | None` — 지금 세션의 작업: `{"task_id","session_id","declare":{...09 스키마},"size":"small|mid","started_at","first_edit_at","last_edit_at"}`
 - `vmc_harness.task.state.by_id(root, task_id) -> dict | None`
-- 세션 id 해석은 `vmc_harness.task.state.resolve_session_id(root, explicit=None)` / 환경변수만 `env_session_id()` 하나로. 순서 `VMC_HARNESS_SESSION_ID` → `CODEX_THREAD_ID` → `CODEX_SESSION_ID` → `CLAUDE_CODE_SESSION_ID` → `CLAUDE_SESSION_ID`(Claude 안에서 띄운 Codex가 바깥 Claude 값을 물려받는 실측 사례 때문에 Codex가 먼저). `gates.state.env_session_id()`는 이 함수를 부른다
+- 세션 id 해석은 `vmc_harness.task.state.resolve_session_id(root, explicit=None)` / 환경변수만 `env_session_id()` 하나로. 순서 `VMC_HARNESS_SESSION_ID` → `CODEX_THREAD_ID` → `CODEX_SESSION_ID` → `ANTIGRAVITY_CONVERSATION_ID` → `CLAUDE_CODE_SESSION_ID` → `CLAUDE_SESSION_ID`(Claude 안에서 띄운 Codex가 바깥 Claude 값을 물려받는 실측 사례 때문에 Codex가 먼저). `gates.state.env_session_id()`는 이 함수를 부른다
 - 완료 보고 아래 사람에게만 보일 줄: `vmc_harness.task.report.notice_lines(root, rec, agent=None) -> list[str]` — render `inline_notices`(작업 모듈·폴더별)·`daily_two_lines`를 모은다. Stop 훅이 막지 않고 끝날 때 `systemMessage`로(보인 것으로 표시되므로 실제로 보일 때만 부른다)
 - 착수 선언 필드 중 다른 영역이 보는 것: `declare.scope`(경로·모듈 목록), `declare.protected_touch`(bool), `declare.test_change`({"files":[...], "reason":"..."} | null)
 
 ## 세션 파서 (task 소유 — session-export·Argos 이식)
-- `vmc_harness.sessions.find(project_root, agent=None, limit=None) -> list[(agent, path)]` — 이 PC의 Claude(`~/.claude/projects`)·Codex(`~/.codex/sessions`) 세션 중 이 프로젝트 것
+- `vmc_harness.sessions.find(project_root, agent=None, limit=None) -> list[(agent, path)]` — 이 PC의 Claude(`~/.claude/projects`)·Codex(`~/.codex/sessions`)·Antigravity(`~/.gemini/antigravity-cli/brain`, 작업 폴더는 `conversation_summaries.db`) 세션 중 이 프로젝트 것
 - `vmc_harness.sessions.parse(path, agent) -> Session` (dataclass): `session_id, agent, cwd, started_at, ended_at, human_prompts:[{"at","text"}], tool_calls:[{"at","name","input","paths":[...]}], tokens:int, agent_sec:float, human_turns:int, measured:bool`
   - 형식이 바뀌어 못 읽으면 `measured=False`(틀린 숫자 금지)
 
@@ -95,7 +95,7 @@
 - 클렌징 조치 장부 규약: `basis={"type":"cleansing","ref":<candidate_id>}`, `layer="code"`, `target={"area":<경로>}`, 밤엔 `status="prepared"` → 아침 머지 뒤 `status="trial"`(+`merged_at`) — ledger 판정이 그대로 센다. 머지 전 버린 준비분은 `status="reverted"` + `discarded=true`
 
 ## QA (qa·loop 소유)
-- `vmc_harness.qa.install.register(root, agents=("claude","codex"))` / `unregister(root)` — QA 서브에이전트 정의(`.claude/agents/vmc-qa.md`, `.codex/agents/vmc-qa.toml` + `.codex/config.toml` `[agents.vmc-qa]`). **init·remove가 부른다**
+- `vmc_harness.qa.install.register(root, agents=("claude","codex","agy"))` / `unregister(root)` — QA 서브에이전트 정의(`.claude/agents/vmc-qa.md`, `.codex/agents/vmc-qa.toml` + `.codex/config.toml` `[agents.vmc-qa]`, `.agents/agents/vmc-qa.md`(tools 목록 추가)). **init·remove가 부른다**
 - `vmc_harness.qa.policy.check_write(root, target) -> (ok, reason)` — target `{"kind":"data|command|http|url", ...}` 범위 밖 쓰기 판정
 - `vmc_harness.qa.scenarios.check_write(root, rel_path, content) -> (ok, reason)` — 시나리오 기대값 출처 메타 게이트
 - `vmc_harness.qa.results.regressions(root, scenario_ids=None) -> [id]` — QA 회귀(머지 막는 게이트 신호, finding 아님)

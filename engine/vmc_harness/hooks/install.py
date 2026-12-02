@@ -6,6 +6,12 @@
   Codex는 신뢰 등록이 없는 훅을 조용히 건너뛴다(실측). 신뢰는 `codex app-server`의 hooks/list(currentHash) →
   config/value/write(`hooks.state."<key>".trusted_hash`)로 사용자 `~/.codex/config.toml`에 남긴다 — TUI `/hooks` 리뷰와 같은 기록.
   키는 PC·경로마다 달라서 팀원 PC에서는 세션 시작 때 한 번 백그라운드로 다시 등록한다(generated.on_session_start).
+- Antigravity(agy): 프로젝트 `.agents/hooks.json`의 이름 붙은 훅 "vmc-harness" 하나(SessionStart·PreInvocation·
+  PreToolUse·PostToolUse·Stop — UserPromptSubmit은 PreInvocation 첫 호출로 대신, 어댑터 agy.py). 형식이 Claude와 다르다:
+  {"이름": {"SessionStart": [핸들러], "PreToolUse": [{"matcher": "*", "hooks": [핸들러]}]}}, timeout은 초.
+  사용자 설정 `~/.gemini/antigravity-cli/settings.json`에 이 폴더 신뢰(trustedWorkspaces — 대화형은 신뢰 전 프로젝트 훅을
+  안 읽는다)와 브레인 MCP 도구 허용(permissions.allow `mcp(vmc-brain/*)` — 없으면 -p에서 호출이 거부된다, 실측)을 넣고
+  넣은 것만 기록해 두었다가 remove 때 그것만 뺀다(trust_agy·untrust_agy)
 - 기존 사용자 훅은 보존하고 중복 등록하지 않는다. 해제는 우리 것(`vmc-harness hook`)만 지운다
 """
 
@@ -126,8 +132,207 @@ def _register_file(path, agent, root):
     return status
 
 
-def register(root, agents=("claude", "codex"), trust=True):
-    """훅 등록. {'claude': 상태, 'codex': 상태, 'codex_trust': {...}}"""
+# ---- Antigravity(agy) ----
+
+AGY_NAME = "vmc-harness"
+AGY_FLAT = ("SessionStart", "PreInvocation", "Stop")
+AGY_TOOL = ("PreToolUse", "PostToolUse")
+
+
+def agy_hooks_path(root):
+    return Path(root) / ".agents" / "hooks.json"
+
+
+def agy_spec(root=None):
+    spec = {}
+    for ev in AGY_FLAT + AGY_TOOL:
+        h = {"type": "command", "command": command_for(ev, "agy"), "timeout": _timeout(ev, root)}
+        spec[ev] = [{"matcher": "*", "hooks": [h]}] if ev in AGY_TOOL else [h]
+    return spec
+
+
+def _register_agy(root):
+    p = agy_hooks_path(root)
+    try:
+        data = _read_settings(p)
+    except ValueError as e:
+        return "error: %s" % e
+    want = agy_spec(root)
+    if data.get(AGY_NAME) == want:
+        return "already_present"
+    status = "updated" if AGY_NAME in data else "injected"
+    data[AGY_NAME] = want
+    write_json(p, data)
+    return status
+
+
+def _unregister_agy(root):
+    p = agy_hooks_path(root)
+    if not p.is_file():
+        return None
+    try:
+        data = _read_settings(p)
+    except ValueError as e:
+        return "error: %s" % e
+    if AGY_NAME not in data:
+        return 0
+    data.pop(AGY_NAME)
+    if data:
+        write_json(p, data)
+    else:
+        p.unlink()
+        try:
+            p.parent.rmdir()
+        except OSError:
+            pass
+    return 1
+
+
+def agy_settings_path():
+    from vmc_harness.sessions.agy import agy_root
+    return agy_root() / "settings.json"
+
+
+def _agy_exe():
+    return shutil.which("agy")
+
+
+def _agy_record_path(root):
+    from vmc_harness.core.project import local_dir
+    return local_dir(root) / "agy-user.json"
+
+
+def _rule_path(p):
+    return str(p).replace("\\", "/")
+
+
+def agy_allow_rules():
+    """agy 사용자 설정 permissions.allow에 넣을 규칙(agy 1.5.21 실측).
+    - 브레인 MCP 도구: 없으면 -p에서 호출이 거부된다
+    - 에이전트 셸(터미널 샌드박스)이 `vmc-harness` 명령을 돌리려면 실행기 파일 읽기와 하네스 홈(커널·프로젝트 상태) 쓰기 —
+      없으면 `operation not permitted`로 실패하고 모델이 샌드박스 밖 재시도(검토·승인)를 거쳐 한 번에 수십 초가 늘었다.
+      홈의 커널 폴더는 엔진 쓰기 보호 게이트가 에이전트 쓰기를 막는다(02)"""
+    from vmc_harness.brain.mcp_server import SERVER_NAME
+    from vmc_harness.core import paths
+    rules = ["mcp(%s/*)" % SERVER_NAME, "write_file(%s)" % _rule_path(os.path.realpath(str(paths.home())))]
+    exe = shutil.which("vmc-harness")
+    if exe:
+        for p in (os.path.abspath(exe), os.path.realpath(exe)):
+            r = "read_file(%s)" % _rule_path(p)
+            if r not in rules:
+                rules.append(r)
+    return rules
+
+
+def agy_trust_needed(root):
+    """agy가 있고 이 PC 사용자 설정에 신뢰·MCP 허용이 빠졌으면 True."""
+    if not _agy_exe() or not agy_hooks_path(root).is_file():
+        return False
+    try:
+        st = _read_settings(agy_settings_path())
+    except (ValueError, OSError):
+        return False
+    trusted = [_path_key_any(x) for x in (st.get("trustedWorkspaces") or [])]
+    allow = ((st.get("permissions") or {}).get("allow") or [])
+    return _path_key_any(_real(root)) not in trusted or any(r not in allow for r in agy_allow_rules())
+
+
+def _path_key_any(p):
+    s = os.path.normpath(str(p))
+    return (os.path.normcase(s) if os.name == "nt" else s).rstrip("\\/")
+
+
+def trust_agy(root):
+    """이 PC agy 사용자 설정에 이 폴더 신뢰 + 브레인 MCP 허용. 넣은 것만 기록. {'status': ok|no_agy|failed, 'added': [...]}"""
+    if not _agy_exe() and not agy_settings_path().is_file():
+        return {"status": "no_agy", "added": []}
+    p = agy_settings_path()
+    try:
+        st = _read_settings(p)
+    except ValueError as e:
+        return {"status": "failed", "added": [], "error": str(e)[:200]}
+    try:
+        rec = read_json(_agy_record_path(root), {}) or {}
+    except Exception:
+        rec = {}
+    added = []
+    tw = list(st.get("trustedWorkspaces") or [])
+    me = _real(root)
+    if _path_key_any(me) not in [_path_key_any(x) for x in tw]:
+        tw.append(me)
+        st["trustedWorkspaces"] = tw
+        rec["trusted_workspace"] = me
+        added.append("trustedWorkspaces")
+    perms = st.get("permissions") if isinstance(st.get("permissions"), dict) else {}
+    allow = list(perms.get("allow") or [])
+    for r in agy_allow_rules():
+        if r not in allow:
+            allow.append(r)
+            rec.setdefault("allow", [])
+            if r not in rec["allow"]:
+                rec["allow"].append(r)
+            added.append(r)
+    if added:
+        perms["allow"] = allow
+        st["permissions"] = perms
+        try:
+            p.parent.mkdir(parents=True, exist_ok=True)
+            write_json(p, st)
+        except OSError as e:
+            return {"status": "failed", "added": [], "error": str(e)[:200]}
+        try:
+            write_json(_agy_record_path(root), rec)
+        except Exception:
+            pass
+    return {"status": "ok", "added": added}
+
+
+def untrust_agy(root):
+    """우리가 넣은 신뢰·허용만 뺀다. 다른 프로젝트도 쓰는 허용 규칙은 다른 하네스 프로젝트가 남아 있어도 뺀다 —
+    그 프로젝트의 다음 세션 시작이 다시 넣는다(generated.on_session_start)."""
+    try:
+        rec = read_json(_agy_record_path(root), None)
+    except Exception:
+        rec = None
+    if not rec:
+        return {"status": "nothing"}
+    p = agy_settings_path()
+    try:
+        st = _read_settings(p)
+    except (ValueError, OSError) as e:
+        return {"status": "failed", "error": str(e)[:200]}
+    removed = []
+    if rec.get("trusted_workspace"):
+        k = _path_key_any(rec["trusted_workspace"])
+        tw = [x for x in (st.get("trustedWorkspaces") or []) if _path_key_any(x) != k]
+        if len(tw) != len(st.get("trustedWorkspaces") or []):
+            removed.append("trustedWorkspaces")
+            if tw:
+                st["trustedWorkspaces"] = tw
+            else:
+                st.pop("trustedWorkspaces", None)
+    perms = st.get("permissions") if isinstance(st.get("permissions"), dict) else None
+    if perms is not None and rec.get("allow"):
+        allow = [x for x in (perms.get("allow") or []) if x not in rec["allow"]]
+        if len(allow) != len(perms.get("allow") or []):
+            removed.extend(rec["allow"])
+            if allow:
+                perms["allow"] = allow
+            else:
+                perms.pop("allow", None)
+            if not perms:
+                st.pop("permissions", None)
+    if removed:
+        write_json(p, st)
+    try:
+        _agy_record_path(root).unlink()
+    except OSError:
+        pass
+    return {"status": "ok", "removed": removed}
+
+
+def register(root, agents=("claude", "codex", "agy"), trust=True):
+    """훅 등록. {'claude': 상태, 'codex': 상태, 'codex_trust': {...}, 'agy': 상태, 'agy_trust': {...}}"""
     out = {}
     if "claude" in agents:
         out["claude"] = _register_file(claude_settings_path(root), "claude", root)
@@ -135,6 +340,10 @@ def register(root, agents=("claude", "codex"), trust=True):
         out["codex"] = _register_file(codex_hooks_path(root), "codex", root)
         if trust and not str(out["codex"]).startswith("error"):
             out["codex_trust"] = trust_codex(root)
+    if "agy" in agents:
+        out["agy"] = _register_agy(root)
+        if trust and not str(out["agy"]).startswith("error"):
+            out["agy_trust"] = trust_agy(root)
     return out
 
 
@@ -168,6 +377,10 @@ def unregister(root):
             out["codex"] = n
         except ValueError as e:
             out["codex"] = "error: %s" % e
+    n = _unregister_agy(root)
+    if n is not None:
+        out["agy"] = n
+    out["agy_untrust"] = untrust_agy(root)
     return out
 
 

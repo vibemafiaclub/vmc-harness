@@ -7,7 +7,7 @@
 - 스냅샷: HEAD + 착수 때 이미 바뀌어 있던 파일의 해시 + 하네스 문서(AGENTS.md·CLAUDE.md)의 하네스 부분을 뺀 해시
   + 같은 세션 앞 작업이 새로 만든 파일(created)
 - 착수 전부터 바뀌어 있던 파일은 해시가 그대로면 이번 작업이 아니다. 세션을 다시 열면(resume) 그 사이 바깥 변경도 흡수
-- 하네스가 쓴 파일(.harness/**·.mcp.json·.claude/settings.json·.codex/hooks.json, AGENTS.md 하네스 블록·
+- 하네스가 쓴 파일(.harness/**·.mcp.json·.claude/settings.json·.codex/hooks.json·.agents/hooks.json·.agents/mcp_config.json, AGENTS.md 하네스 블록·
   CLAUDE.md `@AGENTS.md` 줄)은 항상 뺀다
 """
 
@@ -67,7 +67,7 @@ def in_scope(root, declare, path):
     return False
 
 
-HARNESS_FILES = (".mcp.json", ".claude/settings.json", ".codex/hooks.json")
+HARNESS_FILES = (".mcp.json", ".claude/settings.json", ".codex/hooks.json", ".agents/hooks.json", ".agents/mcp_config.json")
 HARNESS_DOCS = ("AGENTS.md", "CLAUDE.md")
 _IMPORT_LINE = re.compile(r"^[ \t]*@AGENTS\.md[ \t]*$", re.M)
 

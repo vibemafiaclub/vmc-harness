@@ -282,7 +282,8 @@ def load(root, sessions_dir=None, analysis_dir=None, limit=None):
                     continue
                 out.append(from_export(d, prompts, (kinds or {}).get(f.relative_to(sessions_dir).as_posix())))
             else:
-                agent = "codex" if "codex" in f.as_posix().lower() or f.name.startswith("rollout-") else "claude"
+                from vmc_harness.sessions import guess_agent
+                agent = "codex" if "codex" in f.as_posix().lower() else guess_agent(f)
                 st, sess = util.optional_call([("vmc_harness.sessions", "parse")], str(f), agent)
                 if st == "ok" and sess is not None:
                     out.append(_with_hooks(_from_parsed(sess), agent, f))

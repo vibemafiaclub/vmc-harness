@@ -20,6 +20,9 @@ class HarnessTestCase(unittest.TestCase):
         self._old_env = dict(os.environ)
         self._old_cwd = os.getcwd()
         os.environ["VMC_HARNESS_HOME"] = str(self.home)
+        # Antigravity 사용자 설정·대화 기록 위치 — 테스트가 이 PC의 ~/.gemini를 읽거나 쓰지 않게
+        os.environ["VMC_AGY_ROOT"] = str(self._tmp / "agy-cli")
+        os.environ["VMC_GEMINI_HOME"] = str(self._tmp / "gemini")
         subprocess.run(["git", "init", "-q", "-b", "main"], cwd=self.root, check=True)
         subprocess.run(["git", "config", "user.email", "t@t"], cwd=self.root, check=True)
         subprocess.run(["git", "config", "user.name", "t"], cwd=self.root, check=True)
