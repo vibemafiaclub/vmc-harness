@@ -53,11 +53,15 @@ class TestUnblockHint(TaskMixin, GatesCase):
 
     def test_human_only_gate_says_so(self):
         """에이전트가 풀 수 없는 차단은 그 사실을 사유에 싣는다(gates.human_only — 현장 결함 C8)."""
-        from vmc_harness.hooks.contract import HANDLER_MODULES
-        out = self.hook("PreToolUse", "Bash", {"command": "security find-generic-password -s x -w"},
-                        modules=HANDLER_MODULES[:2])
+        import sys
+        import types
+        from unittest import mock
+        fake = types.ModuleType("vmc_harness.db.sqlguard")
+        fake.is_direct_db_command = lambda c, cwd=None: "sqlcmd" in c
+        with mock.patch.dict(sys.modules, {"vmc_harness.db.sqlguard": fake}):
+            out = self.hook("PreToolUse", "Bash", {"command": "sqlcmd -S x -Q \"select 1\""})
         self.assertDenied(out)
         r = _reason(out)
         self.assertIn("에이전트가 풀 수 없는 차단", r)
-        self.assertIn("비밀값", r)
+        self.assertIn("DB 직접 접속", r)
         self.assertTrue(dispatcher.valid_message(r, False)[0], r)

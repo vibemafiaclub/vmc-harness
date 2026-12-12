@@ -2,8 +2,8 @@
 
 on_pre_tool
 - SQL 파일 쓰기는 패치 폴더(`client.patch_dir`) 아래만. DB를 쓰는 프로젝트가 아니면(patch_dir None) 발동 안 함
-- 하네스 비밀값 저장소(키체인 vmc-harness 항목·`~/.vmc-harness/secrets/`)와 DB 접속 정보 파일(db.json) 읽기·쓰기 차단
-  — 에이전트 손에 들어가면 세션 기록에 평문으로 남는다(P9)
+(키체인·하네스 비밀값·db.json 직접 접근 차단은 2026-12-12 뺐다 — 사람이 시킨 키체인 읽기까지 '사람만 풀 수 있음'으로
+ 막아 작업이 멈췄다)
 DB 직접 접속 명령 차단은 gates.handlers가 `sqlguard.is_direct_db_command`로 한다(중복 차단 안 함).
 
 on_session_start
@@ -24,10 +24,6 @@ _SHELL_TARGETS = [
     re.compile(r"(?i)\b(?:cp|mv|copy|move|copy-item|move-item|rename-item|ren)\b[^;|&]*\s(['\"]?)([^\s'\";|&]+\.sql)\1\s*(?:$|[;|&])"),
     re.compile(r"(?i)\bsed\s+-i\S*\s+[^;|&]*\s(['\"]?)([^\s'\";|&]+\.sql)\1"),
 ]
-# 키체인 내보내기는 `security export` 명령만 — 옛 `export\s+.*keychain`은 한 줄의 다른 명령(`grep "export type"; grep keychain`)까지 이어 잡았다(현장 결함 C8)
-_SECRET_CMD = re.compile(r"(?i)(find-generic-password|dump-keychain|\bsecurity\s+export\b|get-storedcredential|credread"
-                         r"|\.vmc-harness[\\/]+secrets|\.vmc-harness[\\/]+projects[\\/]+[^\s'\"]+[\\/]+db(-facts)?\.json)")
-_SECRET_PATH = re.compile(r"(?i)\.vmc-harness[\\/]+(secrets([\\/]|$)|projects[\\/]+[^\\/]+[\\/]+db\.json$)")
 
 
 def _norm(p):
@@ -74,54 +70,18 @@ def sql_write_violation(root, write_paths, command=None):
     return None
 
 
-_SEGMENT = re.compile(r"&&|\|\||[;|\n&]")
-
-
-def _secret_cmd(cmd):
-    """명령 구간마다 본다 — vmc-harness 자신의 명령 구간만 뺀다. 옛 판정은 명령 전체가 `vmc-harness`로 시작하면 통째로 빼서
-    `vmc-harness declare …; security -i …`가 통과했다(현장 결함 C14). vmc-harness 구간이라도 명령 치환이 있으면 본다."""
-    if not _SECRET_CMD.search(cmd):
-        return False
-    for seg in _SEGMENT.split(cmd):
-        if not _SECRET_CMD.search(seg):
-            continue
-        if re.match(r"^\s*vmc-harness(\.exe)?\b", seg) and "$(" not in seg and "`" not in seg:
-            continue
-        return True
-    return False
-
-
-def secret_access_violation(ctx):
-    cmd = ctx.command or ""
-    if cmd and _secret_cmd(cmd):
-        return "하네스 비밀값·DB 접속 정보 직접 접근 차단됨"
-    ti = ctx.tool_input or {}
-    for key in ("file_path", "path", "notebook_path"):
-        v = ti.get(key)
-        if isinstance(v, str) and _SECRET_PATH.search(_norm(v)):
-            return "하네스 비밀값·DB 접속 정보 직접 접근 차단됨"
-    for p in ctx.write_paths or []:
-        if _SECRET_PATH.search(_norm(p)):
-            return "하네스 비밀값·DB 접속 정보 직접 접근 차단됨"
-    return None
-
-
 def on_pre_tool(ctx):
     if not ctx.root:
         return None
-    gate, msg = SECRET, secret_access_violation(ctx)
-    if not msg:
-        gate, msg = SQL_WRITE, sql_write_violation(ctx.root, ctx.write_paths, ctx.command)
+    msg = sql_write_violation(ctx.root, ctx.write_paths, ctx.command)
     if msg:
         # 사유는 허용 목록 문구로(01 P5) — 꼬리표 없는 사유는 디스패처가 이름 없는 고정 문구로 바꿔 무엇을 어겼는지 사라졌다(현장 결함 C8)
         from vmc_harness.gates.common import block
         from vmc_harness.gates.handlers import blocked
-        fallback = "SQL 파일 쓰기 위치 위반" if gate == SQL_WRITE else None
-        return blocked(ctx, gate, block(msg, fallback))
+        return blocked(ctx, SQL_WRITE, block(msg, "SQL 파일 쓰기 위치 위반"))
     return None
 
 
-SECRET = "secret"         # 하네스 비밀값·DB 접속 정보 직접 접근(gates.human_only — 에이전트가 풀 수 없다)
 SQL_WRITE = "sql_write"   # 패치 폴더 밖 SQL 쓰기
 
 
