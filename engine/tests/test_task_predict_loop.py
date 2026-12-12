@@ -199,7 +199,8 @@ class JudgeTest(HarnessTestCase):
             self._ledger_task("T-%d" % i, 900.0, _at(100 + i))
         self.assertEqual(judge.evaluate(self.root, a, [], [], at=T0 + _dt.timedelta(days=1))[0], "reverted")
         b = self._action(layer="code", key="other|verify")
-        far = T0 + _dt.timedelta(days=config.get("judge.max_days", self.root) + 30)
+        # 조치 created_at은 실제 현재 시각이라 기한도 거기서 센다 — T0 고정 기준은 날짜가 지나면 기한 전이 됐다
+        far = max(T0, _dt.datetime.now(_dt.timezone.utc)) + _dt.timedelta(days=config.get("judge.max_days", self.root) + 30)
         b["predict"]["area"] = "other"  # 노출 0인 다른 영역
         self.assertEqual(judge.evaluate(self.root, b, [], [], at=far)[0], "reverted")
         c = dict(a, predict=dict(a["predict"], area="other"))
