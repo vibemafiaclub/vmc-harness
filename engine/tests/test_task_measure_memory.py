@@ -37,7 +37,7 @@ class ReadSmallTest(HarnessTestCase):
     def test_binary_file_returns_none(self):
         self.write("raw/v.bin", "abc\x00def\n")
         self.assertIsNone(textfile.read_small(self.root, "raw/v.bin"))
-        self.write("raw/t.txt", "한글\n")
+        (self.root / "raw" / "t.txt").write_bytes("한글\r\n".encode("utf-8"))
         self.assertEqual(textfile.read_small(self.root, "raw/t.txt"), "한글\n")
         self.assertIsNone(textfile.read_small(self.root, "raw/none.txt"))
 

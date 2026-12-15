@@ -58,4 +58,4 @@ def read_small(root, rel):
         return None
     if b"\0" in data[:8192]:
         return None
-    return data.decode("utf-8", "replace")
+    return data.decode("utf-8", "replace").replace("\r\n", "\n").replace("\r", "\n")  # read_text와 같은 줄끝(호출처가 그 결과에 맞춰져 있다)
