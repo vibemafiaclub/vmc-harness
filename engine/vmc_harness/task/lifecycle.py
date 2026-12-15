@@ -269,6 +269,54 @@ def measure_pending(root, limit=None):
     return out
 
 
+def _measure_lock(root):
+    """측정은 프로젝트당 하나만(훅마다 task-bg --measure가 뜬다 — 겹치면 같은 무거운 측정이 여럿 돈다).
+    잡으면 잠금 경로, 다른 측정이 돌고 있으면 None. task.measure_lock_stale_s보다 오래된 잠금은 넘겨받는다."""
+    import os
+    import time
+    from vmc_harness.core.project import local_dir
+    p = local_dir(root) / "measure.lock"
+    try:
+        p.parent.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        return None
+    for _ in range(2):
+        try:
+            fd = os.open(str(p), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            os.write(fd, str(os.getpid()).encode("ascii"))
+            os.close(fd)
+            return p
+        except FileExistsError:
+            try:
+                if time.time() - p.stat().st_mtime < float(config.get("task.measure_lock_stale_s", root)):
+                    return None
+                p.unlink()
+            except OSError:
+                return None
+        except OSError:
+            return None
+    return None
+
+
+def run_measure(root, task_id=None):
+    """잠금을 잡고 잰다 — task_id면 그 작업(아직 안 쟀을 때만), 없으면 밀린 것 전부. 다른 측정이 돌고 있으면 건너뛴다
+    (그 작업은 measure_pending으로 남아 다음 측정·밤 루프가 잰다). 잰 작업 기록 목록."""
+    lock = _measure_lock(root)
+    if lock is None:
+        return []
+    try:
+        if task_id:
+            t = st.by_id(root, task_id)
+            r = measure_one(root, t) if t and t.get("measure_pending") else None
+            return [r] if r else []
+        return measure_pending(root)
+    finally:
+        try:
+            lock.unlink()
+        except OSError:
+            pass
+
+
 def spawn_measure(root, task_id=None):
     """측정을 백그라운드로(훅이 기다리지 않게). task_id 없으면 밀린 것 전부."""
     try:
@@ -316,6 +364,6 @@ def nightly(root):
     """밤 루프가 부른다: 마감 판정 + 밀린 측정. 실패해도 루프를 멈추지 않는다."""
     try:
         sweep(root)
-        return measure_pending(root)
+        return run_measure(root)
     except Exception:
         return []

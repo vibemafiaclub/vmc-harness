@@ -21,13 +21,8 @@ def register(sub):
 
 def _run(a):
     if a.measure:
-        from vmc_harness.task import lifecycle, state as st
-        if a.task_id in ("-", ""):
-            lifecycle.measure_pending(a.root)
-        else:
-            t = st.by_id(a.root, a.task_id)
-            if t and t.get("measure_pending"):
-                lifecycle.measure_one(a.root, t)
+        from vmc_harness.task import lifecycle
+        lifecycle.run_measure(a.root, None if a.task_id in ("-", "") else a.task_id)
         return 0
     if a.overdesign:
         from vmc_harness.task import overdesign

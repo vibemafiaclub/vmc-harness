@@ -42,3 +42,20 @@ def write(path, text, fmt=None):
     if (fmt or {}).get("bom"):
         data = _BOM + data
     Path(path).write_bytes(data)
+
+
+def read_small(root, rel):
+    """작업 트리 파일 내용(텍스트, UTF-8 깨진 바이트는 대체). 없거나 task.text_read_max_bytes보다 크거나
+    바이너리(앞부분에 NUL)면 None. 편집 목록·변경 파일에 큰 영상·데이터가 섞일 수 있다 — 통째로 읽어 문자열로 풀면
+    프로세스가 파일 크기의 몇 배(수십 GB)까지 커진다(2026-12-15 10GB 영상으로 측정 프로세스가 맥을 재부팅시켰다)."""
+    from vmc_harness.core import config
+    p = Path(root) / rel
+    try:
+        if not p.is_file() or p.stat().st_size > config.get("task.text_read_max_bytes", root):
+            return None
+        data = p.read_bytes()
+    except OSError:
+        return None
+    if b"\0" in data[:8192]:
+        return None
+    return data.decode("utf-8", "replace")

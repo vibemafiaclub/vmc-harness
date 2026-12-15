@@ -84,11 +84,8 @@ def _base_files(root, ref):
 
 
 def _read(root, rel):
-    p = Path(root) / rel
-    try:
-        return p.read_text(encoding="utf-8", errors="replace") if p.is_file() else None
-    except OSError:
-        return None
+    from vmc_harness.core import textfile
+    return textfile.read_small(root, rel)
 
 
 def _repo_files(root, exts):

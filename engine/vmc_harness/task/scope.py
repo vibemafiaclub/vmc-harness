@@ -16,7 +16,7 @@ import hashlib
 import re
 from pathlib import Path
 
-from vmc_harness.core import gitutil
+from vmc_harness.core import gitutil, textfile
 from vmc_harness.task import state as st
 
 HARNESS_PREFIX = ".harness/"
@@ -327,11 +327,8 @@ def numstat(root, task, files=None):
         if f in tracked:
             out[f] = (0, 0)   # 추적 중인데 diff가 없다 = 편집 시도만 있고 내용은 그대로
         elif p.is_file():
-            try:
-                n = len(p.read_text(encoding="utf-8", errors="replace").splitlines())
-            except OSError:
-                n = 0
-            out[f] = (n, 0)
+            text = textfile.read_small(root, f)
+            out[f] = (len(text.splitlines()) if text is not None else 0, 0)
         else:
             out[f] = (0, 0)
     return out

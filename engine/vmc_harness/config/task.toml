@@ -13,6 +13,8 @@ similar_top_k = 3                # unit=tasks md=no spec=03 — 착수 시점 "�
 similar_min_score = 0.2          # unit=ratio md=no spec=03 measured=no — 범위·의도 겹침 하한
 finalize_idle_min = 120          # unit=min md=no spec=03 measured=no — 마지막 활동 뒤 이 시간이 지나면 작업을 끝난 것으로 본다(task/lifecycle.py 공용 판정 — 세션 시작·밤 루프·brief 모두 같은 기준)
 base_hash_max_bytes = 1048576    # unit=bytes md=no spec=09 measured=yes — 착수 스냅샷에서 이 크기 이하 파일만 내용 해시를 남긴다(큰 파일은 크기·수정 시각만 — 변경 파일 1,269개·1.2GB 해싱이 566ms였다)
+text_read_max_bytes = 2097152   # unit=bytes md=no spec=03 measured=no — 건드린 파일의 줄 수·내용을 읽는 크기 상한. 넘거나 바이너리(NUL 포함)면 읽지 않는다(10GB 영상이 편집 목록에 들어가 측정 프로세스가 수십 GB까지 커져 맥이 재부팅됐다, 2026-12-15)
+measure_lock_stale_s = 3600     # unit=s md=no spec=03 measured=no — 측정(task-bg --measure·밤 루프)은 프로젝트당 하나만. 이보다 오래된 잠금은 죽은 것으로 보고 넘겨받는다
 archive_after_days = 7           # unit=days md=no spec=09 measured=no — 끝난 지 이만큼 지난 작업 파일은 tasks/archive/로(훅은 최근 작업만 읽는다 — 실측 이력 원본은 장부)
 session_keep_days = 90           # unit=days md=no spec=09 — 로컬 세션 상태 파일 보관
 pm_sync_agents = []              # unit=agents md=no spec=03 — PM·카드 검색을 동기로 돌릴 에이전트(Codex 훅 비동기 불가가 확인되면 "codex", 12 #3)

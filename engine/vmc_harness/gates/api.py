@@ -34,12 +34,9 @@ class GateAPI(object):
         self._facts = facts
 
     def read(self, rel):
-        """지금 디스크 내용(없으면 None)."""
-        p = Path(self.root) / rel
-        try:
-            return p.read_text(encoding="utf-8", errors="replace") if p.is_file() else None
-        except OSError:
-            return None
+        """지금 디스크 내용(없거나 너무 크거나 바이너리면 None)."""
+        from vmc_harness.core import textfile
+        return textfile.read_small(self.root, rel)
 
     def proposed(self, rel):
         """이 도구 호출이 끝난 뒤 내용 — 알 수 없으면 지금 내용."""
